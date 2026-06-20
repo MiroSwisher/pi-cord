@@ -225,7 +225,10 @@ impl EventHandler for Handler {
         let permit = match self.pi_semaphore.clone().acquire_owned().await {
             Ok(permit) => permit,
             Err(error) => {
-                eprintln!("Error acquiring pi permit for approved request: {:?}", error);
+                eprintln!(
+                    "Error acquiring pi permit for approved request: {:?}",
+                    error
+                );
                 return;
             }
         };

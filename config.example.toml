@@ -1,0 +1,46 @@
+# Copy this file to config.toml and edit it.
+# Keep secrets like Discord tokens in environment variables.
+
+[discord]
+# pi-cord reads the actual token from this environment variable.
+token_env = "DISCORD_TOKEN"
+
+# Your Discord user ID. Owner requests run immediately.
+owner_id = 123456789012345678
+
+# Optional users who can run requests without approval.
+trusted_users = []
+
+# DMs are convenient for controlling a machine from your phone.
+allow_dm_commands = true
+
+# In servers, users must mention the bot to make a request.
+allow_server_mentions = true
+
+[approval]
+# Safe default is false: untrusted users are rejected.
+# If true, untrusted users can submit approval requests to the owner.
+enabled = false
+
+[pi]
+bin = "pi"
+
+# Pi runs as if you did: cd working_dir && pi ...
+# This affects context files, relative paths, commands, and project-local sessions.
+working_dir = "/home/me/project-or-server"
+
+# Each Discord user gets a Pi session ID like:
+# pi-cord-user-123456789012345678
+session_prefix = "pi-cord"
+
+# Optional extra args passed before --session-id.
+# Examples:
+# extra_args = ["--model", "sonnet:low"]
+extra_args = []
+
+# Machine-specific instructions. This is where you describe what this bot controls.
+context = """
+This Pi agent runs on my machine.
+Explain results concisely.
+Do not reveal secrets, tokens, private keys, or unnecessary internal details.
+"""

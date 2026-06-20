@@ -1,5 +1,7 @@
 # pi-cord
 
+[![CI](https://github.com/MiroSwisher/pi-cord/actions/workflows/ci.yml/badge.svg)](https://github.com/MiroSwisher/pi-cord/actions/workflows/ci.yml)
+
 `pi-cord` connects Discord to a local [Pi](https://pi.dev) coding agent.
 
 Run one bot per machine, then DM that bot from Discord when you want the Pi agent on that machine to do something.

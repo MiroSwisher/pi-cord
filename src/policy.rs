@@ -24,7 +24,6 @@ mod tests {
 
     fn config(owner_id: u64, trusted: Vec<u64>, approval_enabled: bool) -> Config {
         Config {
-            discord_token: String::new(),
             discord: DiscordConfig {
                 owner_id,
                 trusted_users: trusted,

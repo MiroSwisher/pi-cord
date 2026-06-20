@@ -15,11 +15,16 @@ async fn main() {
         process::exit(1);
     });
 
+    let token = config.read_token().unwrap_or_else(|error| {
+        eprintln!("{}", error);
+        process::exit(1);
+    });
+
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
         | GatewayIntents::MESSAGE_CONTENT;
 
-    let mut client = Client::builder(config.discord_token.clone(), intents)
+    let mut client = Client::builder(token, intents)
         .event_handler(Handler::new(config))
         .await
         .expect("Error creating Discord client");

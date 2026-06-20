@@ -5,9 +5,6 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Config {
-    #[serde(skip)]
-    pub discord_token: String,
-
     #[serde(default)]
     pub discord: DiscordConfig,
 
@@ -84,19 +81,26 @@ impl Config {
         let contents = fs::read_to_string(path)
             .map_err(|error| format!("Failed to read config `{}`: {}", path.display(), error))?;
 
-        let mut config: Config = toml::from_str(&contents)
+        let config: Config = toml::from_str(&contents)
             .map_err(|error| format!("Failed to parse config `{}`: {}", path.display(), error))?;
 
         config.validate()?;
 
-        config.discord_token = env::var(&config.discord.token_env).map_err(|_| {
+        Ok(config)
+    }
+
+    /// Reads the Discord token from the configured environment variable.
+    ///
+    /// The token is deliberately not stored on `Config` so it never lives in
+    /// the long-lived struct the event handler carries, and can never be
+    /// leaked through `Debug` or accidental logging.
+    pub fn read_token(&self) -> Result<String, String> {
+        env::var(&self.discord.token_env).map_err(|_| {
             format!(
                 "Expected Discord token env var `{}` to be set",
-                config.discord.token_env
+                self.discord.token_env
             )
-        })?;
-
-        Ok(config)
+        })
     }
 
     pub fn is_owner(&self, user_id: u64) -> bool {

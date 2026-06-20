@@ -18,6 +18,8 @@ Early prototype extracted from a Minecraft server bot. APIs/config may change.
 - Per-user Pi sessions with `pi --session-id`
 - Configurable Pi working directory
 - Configurable machine context/prompt
+- Configurable per-request timeout that stops a hung Pi run
+- Configurable concurrency cap on simultaneous Pi runs
 
 ## Safety defaults
 
@@ -73,11 +75,17 @@ enabled = false
 bin = "pi"
 working_dir = "/home/me/project-or-server"
 session_prefix = "pi-cord"
+timeout_secs = 300
+max_concurrent = 2
 context = """
 This Pi agent runs on my server.
 Keep responses concise and do not reveal secrets.
 """
 ```
+
+`timeout_secs` stops a Pi run that exceeds the limit (0 disables it).
+`max_concurrent` caps how many Pi processes run at once; further requests
+are told the bot is busy, while owner-approved requests wait for a slot.
 
 Run:
 

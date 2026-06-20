@@ -11,16 +11,24 @@ use serenity::model::channel::{Message, ReactionType};
 use serenity::model::gateway::Ready;
 use serenity::model::id::{ChannelId, MessageId, UserId};
 use serenity::prelude::*;
+use std::sync::Arc;
+use tokio::sync::Semaphore;
 
 const DISCORD_SAFE_MAX_CHARS: usize = 1900;
 
 pub struct Handler {
     config: Config,
+    /// Bounds how many pi processes can run concurrently.
+    pi_semaphore: Arc<Semaphore>,
 }
 
 impl Handler {
     pub fn new(config: Config) -> Self {
-        Self { config }
+        let permits = config.pi.max_concurrent.max(1);
+        Self {
+            config,
+            pi_semaphore: Arc::new(Semaphore::new(permits)),
+        }
     }
 }
 
@@ -213,15 +221,19 @@ impl EventHandler for Handler {
         )
         .await;
 
-        let config = self.config.clone();
-        let request_for_pi = request_text.clone();
-        let requester_id_for_pi = requester_id;
-        let command_result = tokio::task::spawn_blocking(move || {
-            run_authorized_request(&config, &request_for_pi, requester_id_for_pi)
-        })
-        .await
-        .map_err(|error| format!("Failed to join pi task: {}", error))
-        .and_then(|result| result);
+        // The owner already approved, so wait for a free slot rather than rejecting.
+        let permit = match self.pi_semaphore.clone().acquire_owned().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                eprintln!("Error acquiring pi permit for approved request: {:?}", error);
+                return;
+            }
+        };
+
+        let command_result =
+            run_authorized_request(&self.config, &request_text, requester_id).await;
+
+        drop(permit);
 
         let owner_text = match &command_result {
             Ok(output) => format!(
@@ -271,16 +283,28 @@ impl Handler {
         requester_id: u64,
         is_dm: bool,
     ) {
+        let permit = match self.pi_semaphore.clone().try_acquire_owned() {
+            Ok(permit) => permit,
+            Err(_) => {
+                let busy = response_for_requester(
+                    requester_id,
+                    is_dm,
+                    "I'm busy running other requests right now. Please try again in a moment.",
+                );
+
+                if let Err(error) = msg.channel_id.say(&ctx.http, busy).await {
+                    eprintln!("Error sending busy message: {:?}", error);
+                }
+
+                return;
+            }
+        };
+
         react_to_message(ctx, msg, waiting_reaction(), "authorized request").await;
 
-        let config = self.config.clone();
-        let request_for_pi = request.clone();
-        let command_result = tokio::task::spawn_blocking(move || {
-            run_authorized_request(&config, &request_for_pi, requester_id)
-        })
-        .await
-        .map_err(|error| format!("Failed to join pi task: {}", error))
-        .and_then(|result| result);
+        let command_result = run_authorized_request(&self.config, &request, requester_id).await;
+
+        drop(permit);
 
         remove_reaction_from_message(
             ctx,
@@ -489,4 +513,87 @@ fn extract_field(content: &str, field_name: &str) -> Option<String> {
     content
         .lines()
         .find_map(|line| line.strip_prefix(&prefix).map(ToString::to_string))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Recovers the requester id the same way `interaction_create` does.
+    fn parse_requester_id(content: &str) -> Option<u64> {
+        extract_field(content, "User").and_then(|user_line| {
+            user_line
+                .rsplit_once(" (")
+                .and_then(|(_, id_with_paren)| id_with_paren.strip_suffix(')'))
+                .and_then(|id| id.parse::<u64>().ok())
+        })
+    }
+
+    fn approval_message(name: &str, requester_id: u64, source: &str, request: &str) -> String {
+        let request_id = 42u64;
+        let (start, end) = request_markers(request_id);
+        build_approval_message(name, requester_id, source, "999", &start, request, &end)
+    }
+
+    #[test]
+    fn approval_message_round_trips() {
+        let msg = approval_message("Alice", 123, "dm", "please restart nginx");
+
+        assert_eq!(
+            extract_request_text(&msg, "42").as_deref(),
+            Some("please restart nginx")
+        );
+        assert_eq!(extract_field(&msg, "Source").as_deref(), Some("dm"));
+        assert_eq!(parse_requester_id(&msg), Some(123));
+    }
+
+    #[test]
+    fn requester_id_resists_username_spoofing() {
+        // A username containing a fake "(id)" must not override the real id,
+        // which build_approval_message always appends last.
+        let msg = approval_message("evil (999)", 123, "channel", "do a thing");
+        assert_eq!(parse_requester_id(&msg), Some(123));
+    }
+
+    #[test]
+    fn extract_request_text_missing_markers_is_none() {
+        assert_eq!(extract_request_text("no markers here", "42"), None);
+    }
+
+    #[test]
+    fn truncate_leaves_short_text_unchanged() {
+        assert_eq!(truncate_for_discord("hello"), "hello");
+    }
+
+    #[test]
+    fn truncate_caps_long_text() {
+        let long = "a".repeat(5000);
+        let truncated = truncate_for_discord(&long);
+        assert!(truncated.chars().count() <= DISCORD_SAFE_MAX_CHARS + "\n\n… truncated".len());
+        assert!(truncated.ends_with("… truncated"));
+    }
+
+    #[test]
+    fn truncate_counts_chars_not_bytes() {
+        // Multi-byte chars must not be split mid-codepoint or miscounted.
+        let multibyte = "é".repeat(DISCORD_SAFE_MAX_CHARS);
+        assert_eq!(truncate_for_discord(&multibyte), multibyte);
+    }
+
+    #[test]
+    fn response_in_dm_has_no_ping() {
+        assert_eq!(response_for_requester(5, true, "done"), "done");
+    }
+
+    #[test]
+    fn response_in_channel_pings_requester() {
+        let response = response_for_requester(5, false, "done");
+        assert!(response.contains("<@5>"));
+        assert!(response.contains("done"));
+    }
+
+    #[test]
+    fn response_without_known_requester_has_no_ping() {
+        assert_eq!(response_for_requester(0, false, "done"), "done");
+    }
 }

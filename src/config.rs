@@ -58,6 +58,14 @@ pub struct PiConfig {
 
     #[serde(default)]
     pub context: String,
+
+    /// Seconds to wait for a pi run before killing it. 0 disables the timeout.
+    #[serde(default = "default_timeout_secs")]
+    pub timeout_secs: u64,
+
+    /// Maximum number of pi processes allowed to run at once.
+    #[serde(default = "default_max_concurrent")]
+    pub max_concurrent: usize,
 }
 
 impl Config {
@@ -108,6 +116,10 @@ impl Config {
             return Err("Config [pi].session_prefix cannot be empty".to_string());
         }
 
+        if self.pi.max_concurrent == 0 {
+            return Err("Config [pi].max_concurrent must be at least 1".to_string());
+        }
+
         Ok(())
     }
 }
@@ -132,6 +144,8 @@ impl Default for PiConfig {
             session_prefix: default_session_prefix(),
             extra_args: Vec::new(),
             context: String::new(),
+            timeout_secs: default_timeout_secs(),
+            max_concurrent: default_max_concurrent(),
         }
     }
 }
@@ -152,6 +166,68 @@ fn default_session_prefix() -> String {
     "pi-cord".to_string()
 }
 
+fn default_timeout_secs() -> u64 {
+    300
+}
+
+fn default_max_concurrent() -> usize {
+    2
+}
+
 fn default_true() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(toml_str: &str) -> Config {
+        toml::from_str(toml_str).expect("config should parse")
+    }
+
+    #[test]
+    fn fills_pi_defaults() {
+        let config = parse("[discord]\nowner_id = 5\n");
+        assert_eq!(config.pi.bin, "pi");
+        assert_eq!(config.pi.session_prefix, "pi-cord");
+        assert_eq!(config.pi.timeout_secs, 300);
+        assert_eq!(config.pi.max_concurrent, 2);
+        assert!(config.discord.allow_dm_commands);
+        assert!(config.discord.allow_server_mentions);
+    }
+
+    #[test]
+    fn is_trusted_includes_owner_and_trusted_list() {
+        let config = parse("[discord]\nowner_id = 5\ntrusted_users = [7, 9]\n");
+        assert!(config.is_owner(5));
+        assert!(!config.is_owner(7));
+        assert!(config.is_trusted(5));
+        assert!(config.is_trusted(7));
+        assert!(!config.is_trusted(8));
+    }
+
+    #[test]
+    fn validate_rejects_missing_owner() {
+        let config = parse("[discord]\nowner_id = 0\n");
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn validate_rejects_empty_session_prefix() {
+        let config = parse("[discord]\nowner_id = 5\n\n[pi]\nsession_prefix = \"  \"\n");
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn validate_rejects_zero_max_concurrent() {
+        let config = parse("[discord]\nowner_id = 5\n\n[pi]\nmax_concurrent = 0\n");
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn validate_accepts_well_formed_config() {
+        let config = parse("[discord]\nowner_id = 5\n");
+        assert!(config.validate().is_ok());
+    }
 }

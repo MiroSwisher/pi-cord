@@ -38,6 +38,13 @@ session_prefix = "pi-cord"
 # extra_args = ["--model", "sonnet:low"]
 extra_args = []
 
+# Kill a pi run if it exceeds this many seconds. 0 disables the timeout.
+timeout_secs = 300
+
+# Maximum number of pi processes allowed to run at once. Extra requests are
+# told the bot is busy (approved requests instead wait for a free slot).
+max_concurrent = 2
+
 # Machine-specific instructions. This is where you describe what this bot controls.
 context = """
 This Pi agent runs on my machine.

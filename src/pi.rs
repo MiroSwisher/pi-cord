@@ -1,7 +1,9 @@
 use crate::config::Config;
-use std::process::Command;
+use std::time::Duration;
+use tokio::process::Command;
+use tokio::time::timeout;
 
-pub fn run_authorized_request(
+pub async fn run_authorized_request(
     config: &Config,
     request: &str,
     requester_id: u64,
@@ -16,11 +18,28 @@ pub fn run_authorized_request(
         .arg("--session-id")
         .arg(session_id)
         .arg("-p")
-        .arg(prompt);
+        .arg(prompt)
+        // Ensure a timed-out (dropped) child is killed rather than left running.
+        .kill_on_drop(true);
 
-    let output = command
-        .output()
-        .map_err(|error| format!("Failed to run pi: {}", error))?;
+    let output = if config.pi.timeout_secs == 0 {
+        command
+            .output()
+            .await
+            .map_err(|error| format!("Failed to run pi: {}", error))?
+    } else {
+        let duration = Duration::from_secs(config.pi.timeout_secs);
+        match timeout(duration, command.output()).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => return Err(format!("Failed to run pi: {}", error)),
+            Err(_) => {
+                return Err(format!(
+                    "Pi timed out after {} seconds and was stopped.",
+                    config.pi.timeout_secs
+                ));
+            }
+        }
+    };
 
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

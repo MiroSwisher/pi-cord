@@ -2,6 +2,9 @@
 name = "pi-cord"
 version = "0.1.0"
 edition = "2024"
+description = "A Discord bot that bridges DMs and mentions to a local Pi coding agent."
+license = "MIT"
+readme = "README.md"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

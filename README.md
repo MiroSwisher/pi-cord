@@ -182,3 +182,7 @@ If the service can run `pi` manually but `pi-cord` cannot, set `bin` in `config.
 ```bash
 which pi
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
